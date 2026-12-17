@@ -84,12 +84,20 @@ class GraphmlRenderer:
 
     def _parse_edges(self):
         known_node_ids = {node["id"] for node in self.nodes}
+        seen_edge_ids = set()
         for edge_element in self._find_all("edge"):
+            edge_id = edge_element.get("id")
             source_id, target_id = edge_element.get("source"), edge_element.get("target")
+            # Edge ports are looked up by edge id, so edges sharing an id would be drawn on the wrong ports
+            if edge_id is None:
+                raise ValueError(f"edge from {source_id!r} to {target_id!r} has no id")
+            if edge_id in seen_edge_ids:
+                raise ValueError(f"edge id {edge_id!r} is used by more than one edge")
+            seen_edge_ids.add(edge_id)
             for endpoint_id in (source_id, target_id):
                 if endpoint_id not in known_node_ids:
                     raise ValueError(f"edge refers to unknown node {endpoint_id!r}")
-            self.edges.append((source_id, target_id))
+            self.edges.append({"id": edge_id, "source": source_id, "target": target_id})
 
     def _nodes_by_group(self):
         nodes_by_group = {}
@@ -118,22 +126,25 @@ class GraphmlRenderer:
         Ports run down the side of a node.  An edge takes a port in the order of
         where its other end sits in node_order, so the edges of one node fan out
         without crossing each other.  Returns (tail_port_index, head_port_index)
-        for each edge, in the same order as self.edges.
+        keyed by edge id.
         """
         outgoing_edge_indexes, incoming_edge_indexes = {}, {}
-        for edge_index, (source_id, target_id) in enumerate(self.edges):
-            outgoing_edge_indexes.setdefault(source_id, []).append(edge_index)
-            incoming_edge_indexes.setdefault(target_id, []).append(edge_index)
+        for edge_index, edge in enumerate(self.edges):
+            outgoing_edge_indexes.setdefault(edge["source"], []).append(edge_index)
+            incoming_edge_indexes.setdefault(edge["target"], []).append(edge_index)
 
         tail_port_indexes, head_port_indexes = {}, {}
         for edge_indexes in outgoing_edge_indexes.values():
-            edge_indexes.sort(key=lambda edge_index: (node_order[self.edges[edge_index][1]], edge_index))
+            edge_indexes.sort(key=lambda edge_index: (node_order[self.edges[edge_index]["target"]], edge_index))
             tail_port_indexes.update({edge_index: port_index for port_index, edge_index in enumerate(edge_indexes)})
         for edge_indexes in incoming_edge_indexes.values():
-            edge_indexes.sort(key=lambda edge_index: (node_order[self.edges[edge_index][0]], edge_index))
+            edge_indexes.sort(key=lambda edge_index: (node_order[self.edges[edge_index]["source"]], edge_index))
             head_port_indexes.update({edge_index: port_index for port_index, edge_index in enumerate(edge_indexes)})
 
-        return [(tail_port_indexes[edge_index], head_port_indexes[edge_index]) for edge_index in range(len(self.edges))]
+        return {
+            edge["id"]: (tail_port_indexes[edge_index], head_port_indexes[edge_index])
+            for edge_index, edge in enumerate(self.edges)
+        }
 
     @staticmethod
     def _port_column_html(port_prefix, port_count):
@@ -165,9 +176,9 @@ class GraphmlRenderer:
         edge_port_indexes = self._edge_port_indexes(node_order)
 
         incoming_port_counts, outgoing_port_counts = {}, {}
-        for source_id, target_id in self.edges:
-            outgoing_port_counts[source_id] = outgoing_port_counts.get(source_id, 0) + 1
-            incoming_port_counts[target_id] = incoming_port_counts.get(target_id, 0) + 1
+        for edge in self.edges:
+            outgoing_port_counts[edge["source"]] = outgoing_port_counts.get(edge["source"], 0) + 1
+            incoming_port_counts[edge["target"]] = incoming_port_counts.get(edge["target"], 0) + 1
 
         color_scheme = self.color_scheme
         graph_attributes = {
@@ -201,6 +212,7 @@ class GraphmlRenderer:
                     is_colored = node["id"] in node_colors
                     group_cluster.node(
                         dot_node_names[node["id"]],
+                        id=node["id"],
                         label=self._node_label_html(
                             node["label"],
                             incoming_port_counts.get(node["id"], 0),
@@ -212,11 +224,14 @@ class GraphmlRenderer:
                         **{"class": node["nodeType"]},
                     )
 
-        for (source_id, target_id), (tail_port_index, head_port_index) in zip(self.edges, edge_port_indexes):
+        for edge in self.edges:
+            source_id, target_id = edge["source"], edge["target"]
+            tail_port_index, head_port_index = edge_port_indexes[edge["id"]]
             edge_color = node_colors.get(source_id) or node_colors.get(target_id) or color_scheme.default_edge_color
             digraph.edge(
                 f"{dot_node_names[source_id]}:out_{tail_port_index}:{EDGE_TAIL_SIDE}",
                 f"{dot_node_names[target_id]}:in_{head_port_index}:{EDGE_HEAD_SIDE}",
+                id=edge["id"],
                 color=edge_color,
             )
 
@@ -239,9 +254,6 @@ class GraphmlRenderer:
         return {node["id"]: -vertical_positions[dot_node_names[node["id"]]] for node in self.nodes}
 
     def to_dot(self):
-        """DOT source with ports in declared node order and a transparent background,
-        which needs no Graphviz install.  to_png refines the port order from the
-        measured layout."""
         return self._build_digraph(self._declared_node_order(), TRANSPARENT_BACKGROUND).source
 
     def _png_background_color(self):
