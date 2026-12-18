@@ -50,9 +50,8 @@ def report_user_input_error(error, error_format):
 def main(argv=None):
     args = parse_args(argv)
     try:
-        inventory = LoggerInventoryBuilder().collectAndParseLoggers(
-            config_dir=args.config_dir, template_dir=args.template_dir
-        )
+        builder = LoggerInventoryBuilder(config_dir=args.config_dir, template_dir=args.template_dir)
+        inventory = builder.collectAndParseLoggers()
     except UserInputError as error:
         report_user_input_error(error, args.error_format)
         sys.exit(USER_INPUT_ERROR_EXIT_CODE)
