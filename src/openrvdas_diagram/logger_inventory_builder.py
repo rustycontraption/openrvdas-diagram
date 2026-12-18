@@ -175,7 +175,7 @@ class LoggerInventoryBuilder:
             inline_configs = data.get("configs", {}) or {}
             for name, definition in (data.get("loggers", {}) or {}).items():
                 logger = {
-                    'source_file': path.name,
+                    'source_file': path.stem,
                     'configs': definition,
                 }
                 if 'logger_template' in definition:
