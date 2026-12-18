@@ -1,4 +1,5 @@
 import re
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -49,6 +50,13 @@ class LoggerInventory(dict):
 
 
 class LoggerInventoryBuilder:
+    def __init__(self, config_dir, template_dir):
+        self.template_dir = Path(template_dir)
+        self.loaded_templates = {}
+        self.loaded_configs = {
+            path: self._load_yaml(path) for path in self._find_config_files(Path(config_dir))
+        }
+
     def _load_yaml(self, path):
         with open(path) as file:
             try:
@@ -58,15 +66,33 @@ class LoggerInventoryBuilder:
                 line = problem_mark.line + 1 if problem_mark else None
                 raise InvalidYamlError(Path(path).name, line) from error
 
-    def _load_templates(self, templates, template_dir, config_path):
-        logger_templates = {}
-        for template in templates:
-            template_name = Path(template).name
+    def _load_template_file(self, template, config_path):
+        template_name = Path(template).name
+        if template_name not in self.loaded_templates:
             try:
-                data = self._load_yaml(template_dir / template_name)
+                self.loaded_templates[template_name] = self._load_yaml(self.template_dir / template_name)
             except FileNotFoundError as error:
                 raise MissingTemplateFileError(config_path.name, template_name) from error
+        return template_name, self.loaded_templates[template_name]
+
+    def _load_templates(self, templates, config_path):
+        logger_templates = {}
+        for template in templates:
+            _, data = self._load_template_file(template, config_path)
             logger_templates.update(data.get("logger_templates", {}))
+        return logger_templates
+
+    def _load_templates_by_file(self, templates, config_path):
+        logger_templates = {}
+        for template_file in templates:
+            template_name, data = self._load_template_file(template_file, config_path)
+            for item in data['logger_templates']:
+                logger_templates.update({
+                    item: {
+                        'definition': data['logger_templates'][item],
+                        'source_file': template_name
+                        }
+                    })
         return logger_templates
 
     def _resolve_vars(self, value, variables):
@@ -142,13 +168,29 @@ class LoggerInventoryBuilder:
             path for pattern in ("*.yml", "*.yaml") for path in config_dir.glob(pattern)
         )
 
-    def collectAndParseLoggers(self, config_dir, template_dir):
-        config_dir = Path(config_dir)
-        template_dir = Path(template_dir)
+    def returnLoggersAsJson(self):
+        logger_inventory_json = {}
+        for path, data in self.loaded_configs.items():
+            templates = self._load_templates_by_file(data.get("includes", []) or [], path)
+            inline_configs = data.get("configs", {}) or {}
+            for name, definition in (data.get("loggers", {}) or {}).items():
+                logger = {
+                    'source_file': path.name,
+                    'configs': definition,
+                }
+                if 'logger_template' in definition:
+                    logger['template_source_file'] = templates[definition['logger_template']]['source_file']
+                if 'configs' in definition:
+                    logger['configs'] = self._filter_active_configs(inline_configs, definition["configs"])
+
+                logger_inventory_json.update({"logger::" + path.name + "::" + name: logger})
+        return json.dumps(logger_inventory_json)
+
+    
+    def collectAndParseLoggers(self):
         inventory = LoggerInventory()
-        for path in self._find_config_files(config_dir):
-            data = self._load_yaml(path)
-            templates = self._load_templates(data.get("includes", []) or [], template_dir, path)
+        for path, data in self.loaded_configs.items():
+            templates = self._load_templates(data.get("includes", []) or [], path)
             inline_configs = data.get("configs", {}) or {}
             for name, definition in (data.get("loggers", {}) or {}).items():
                 config = self._resolve_logger_config(name, definition, templates, inline_configs, path)
