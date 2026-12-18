@@ -182,7 +182,7 @@ class LoggerInventoryBuilder:
                     logger['template_source_file'] = templates[definition['logger_template']]['source_file']
                 if 'configs' in definition:
                     logger['configs'] = self._filter_active_configs(inline_configs, definition["configs"])
-                logger_configs.update({"logger::" + path.name + "::" + name: logger})
+                logger_configs.update({"logger::" + path.stem + "::" + name: logger})
         return logger_configs
 
     
