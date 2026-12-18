@@ -168,8 +168,8 @@ class LoggerInventoryBuilder:
             path for pattern in ("*.yml", "*.yaml") for path in config_dir.glob(pattern)
         )
 
-    def returnLoggersAsJson(self):
-        logger_inventory_json = {}
+    def loggerConfigsByNodeId(self):
+        logger_configs = {}
         for path, data in self.loaded_configs.items():
             templates = self._load_templates_by_file(data.get("includes", []) or [], path)
             inline_configs = data.get("configs", {}) or {}
@@ -182,9 +182,8 @@ class LoggerInventoryBuilder:
                     logger['template_source_file'] = templates[definition['logger_template']]['source_file']
                 if 'configs' in definition:
                     logger['configs'] = self._filter_active_configs(inline_configs, definition["configs"])
-
-                logger_inventory_json.update({"logger::" + path.name + "::" + name: logger})
-        return json.dumps(logger_inventory_json)
+                logger_configs.update({"logger::" + path.name + "::" + name: logger})
+        return logger_configs
 
     
     def collectAndParseLoggers(self):
