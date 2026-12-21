@@ -169,7 +169,10 @@ class LoggerInventoryBuilder:
         )
 
     def loggerConfigsByNodeId(self):
-        logger_configs = {}
+        logger_configs = {
+            'loggers': {},
+            'templates': {}
+        }
         for path, data in self.loaded_configs.items():
             templates = self._load_templates_by_file(data.get("includes", []) or [], path)
             inline_configs = data.get("configs", {}) or {}
@@ -182,7 +185,11 @@ class LoggerInventoryBuilder:
                     logger['template_source_file'] = templates[definition['logger_template']]['source_file']
                 if 'configs' in definition:
                     logger['configs'] = self._filter_active_configs(inline_configs, definition["configs"])
-                logger_configs.update({"logger::" + path.stem + "::" + name: logger})
+                logger_configs['loggers'].update({"logger::" + path.stem + "::" + name: logger})
+
+            for template in templates:
+                logger_configs['templates'].update({template: templates[template]})
+                
         return logger_configs
 
     
