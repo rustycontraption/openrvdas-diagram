@@ -86,7 +86,7 @@ class LoggerInventoryBuilder:
         logger_templates = {}
         for template_file in templates:
             template_name, data = self._load_template_file(template_file, config_path)
-            for item in data['logger_templates']:
+            for item in data.get('logger_templates', {}):
                 logger_templates.update({
                     item: {
                         'definition': data['logger_templates'][item],
